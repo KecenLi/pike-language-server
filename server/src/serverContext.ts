@@ -98,6 +98,8 @@ export interface ServerContext {
   clientFolders: string[];
   /** While folders were added or removed and the index is not yet that of the new list. */
   foldersChanging?: Promise<void>;
+  /** Makes a new index: a link of the client, such as the folder it has open, leads elsewhere. */
+  linksMoved?: () => void;
   /** What the client announced. Set by `initialize`. */
   clientFeatures: ClientFeatures;
   /** The client has the command `pike.showReferences` (its option says so). */

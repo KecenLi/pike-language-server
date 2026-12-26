@@ -9,7 +9,8 @@
  */
 
 import type { Connection } from "vscode-languageserver/node";
-import { canonicalUri, normalizeUri, pathToUri, uriToPath } from "./util/uri";
+import type { TextDocument } from "vscode-languageserver-textdocument";
+import { canonicalUri, forgetRealUris, normalizeUri, pathToUri, realUriNow, uriToPath } from "./util/uri";
 
 /** What holds text of a file or of the user, and never the name of one. */
 const TEXTS: ReadonlySet<string> = new Set(["text", "newText", "insertText", "value", "message"]);
@@ -57,6 +58,8 @@ class FileNames {
   /** By the client's name: the name inside. */
   private readonly inside = new Map<string, string>();
   private folders: { of: string; pairs: [real: string, client: string][] } = { of: "", pairs: [] };
+  /** Where the folders, and the documents opened through a link, led at the last message. */
+  private leadsTo = new Map<string, string>();
 
   constructor(private readonly clientFolders: () => readonly string[]) {}
 
@@ -73,6 +76,44 @@ class FileNames {
     const document = this.documents.get(this.inside.get(uri) ?? uri);
     if (document) document.isOpen = false;
     this.inside.delete(uri);
+  }
+
+  /**
+   * Does a link of the client lead elsewhere than at the last message? That of
+   * a folder, such as `current`, which leads to one release after the other, or
+   * that of a document that was opened through one, `opening` included.
+   */
+  linksMoved(opening: string): boolean {
+    const linked = [...this.inside].filter(([client, name]) => client !== name).map(([client]) => client);
+    const before = this.leadsTo;
+    this.leadsTo = new Map();
+    let isMoved = false;
+    for (const uri of [...this.clientFolders().map(pathToUri), ...linked, ...opening === "" ? [] : [opening]]) {
+      const now = realUriNow(uri);
+      const last = before.get(uri) ?? (now && normalizeUri(uri));
+      // With nothing there, the link is on its way from one to the other, or the file is not saved yet.
+      if (last !== undefined) this.leadsTo.set(uri, now ?? last);
+      if (now !== undefined && now !== last) isMoved = true;
+    }
+    return isMoved;
+  }
+
+  /** Where the folders lead is asked again when it is needed next. */
+  forgetFolders(): void {
+    this.folders = { of: "", pairs: [] };
+  }
+
+  /**
+   * The open documents that another name is right for now: the link leads
+   * elsewhere, or the document that had the real name is closed.
+   */
+  misnamed(): [client: string, name: string][] {
+    const real = new Map([...this.inside.keys()].map(client => [client, realName(client, false)]));
+    const taken = new Set([...this.inside].filter(([client, name]) => real.get(client) === name).map(([, name]) => name));
+    return [...this.inside].filter(([client, name]) => {
+      const right = real.get(client)!;
+      return name !== right && (!taken.has(right) || realName(name, false) !== right);
+    });
   }
 
   readonly toReal: Rename = (uri, key) =>
@@ -106,17 +147,56 @@ class FileNames {
   }
 }
 
+/** What the names are taken from, and who has to know when they change. */
+export interface NamedFiles {
+  clientFolders: () => readonly string[];
+  document: (name: string) => TextDocument | undefined;
+  /** A link of the client leads elsewhere: what is known of the files below it is about others. */
+  linksMoved: () => void;
+}
+
 /** The same connection, with the real names of files on this side of it and the client's on the other. */
-export function withRealNames(connection: Connection, clientFolders: () => readonly string[]): Connection {
-  const names = new FileNames(clientFolders);
+export function withRealNames(connection: Connection, files: NamedFiles): Connection {
+  const names = new FileNames(files.clientFolders);
   const outward = (message: unknown): unknown => names.isPlain() ? message : withUris(message, names.toClient);
-  const listening = (event: string, handler: Handler): Handler => (params, ...rest) => {
-    const { uri = "" } = (params as { textDocument?: { uri?: string } } | null)?.textDocument ?? {};
-    if (event === "onDidOpenTextDocument") names.open(uri);
-    const real = withUris(params, event === "onDidChangeWatchedFiles" ? names.toRealLink : names.toReal);
-    const answer = handler(real, ...rest);
-    if (event === "onDidCloseTextDocument") names.close(uri);
-    return answer instanceof Promise ? answer.then(outward) : outward(answer);
+  const documents: { open?: Handler; close?: Handler } = {};
+  /** A document whose name inside is another one now is closed by the old name and opened by the new. */
+  const renameDocuments = (isMoved: boolean): void => {
+    if (isMoved) forgetRealUris();
+    const open = names.misnamed().map(([client, name]) => ({ client, name, document: files.document(name) }));
+    for (const { name } of open) documents.close?.({ textDocument: { uri: name } });
+    // Not before the close: what is said then goes to the client by the name it has.
+    if (isMoved) names.forgetFolders();
+    for (const { client } of open) names.close(client);
+    for (const { client, document } of open) {
+      names.open(client);
+      if (!document) continue;
+      const { languageId, version } = document;
+      documents.open?.({ textDocument: { uri: names.toReal(client, ""), languageId, version, text: document.getText() } });
+    }
+    if (isMoved) files.linksMoved();
+  };
+  const followLinks = (opening: string): void => { if (names.linksMoved(opening)) renameDocuments(true); };
+  const listening = (event: string, handler: Handler): Handler => {
+    if (event === "onDidOpenTextDocument") documents.open = handler;
+    if (event === "onDidCloseTextDocument") documents.close = handler;
+    return (params, ...rest) => {
+      const { uri = "" } = (params as { textDocument?: { uri?: string } } | null)?.textDocument ?? {};
+      followLinks(event === "onDidOpenTextDocument" ? uri : "");
+      if (event === "onDidOpenTextDocument") names.open(uri);
+      const real = withUris(params, event === "onDidChangeWatchedFiles" ? names.toRealLink : names.toReal);
+      const answer = handler(real, ...rest);
+      if (event === "onDidCloseTextDocument") {
+        names.close(uri);
+        renameDocuments(false);
+      }
+      if (!(answer instanceof Promise)) return outward(answer);
+      return answer.then(message => {
+        // An answer about the files of before must not get the names of those that are there now.
+        followLinks("");
+        return outward(message);
+      });
+    };
   };
   return new Proxy(connection, { get: (target, name) => translated(target, String(name), Reflect.get(target, name), listening, outward) });
 }

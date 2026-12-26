@@ -69,7 +69,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **A workspace opened through a symbolic link is one workspace** (#407, ADR 0068). With `~/app` leading to `/data/app`, a rename left uses out without a message, and read files with unsaved changes from the disk. The editor sees its own paths in every answer. The index cache stays where it was.
+- **A workspace opened through a symbolic link is one workspace** (#407, ADR 0068). With `~/app` leading to `/data/app`, a rename left uses out without a message, and read files with unsaved changes from the disk. The editor sees its own paths in every answer. The index cache stays where it was. When the link leads elsewhere during the session, as `current` does after a new release, the server follows without a restart.
 - **Files and folders that are linked into the workspace are searched.** A rename and Find References left out the uses in a linked module folder.
 - **Rename keeps more programs working** (#394, #377, #264). Each of these changed or broke the program without a message.
   - A class that is inherited under another name, `constant Alias = Second; inherit Alias;` or a `typedef`: a method of `Second` is renamed in the class that inherits `Alias` too. Go to Definition and hover know its members there (#264).

@@ -77,22 +77,27 @@ export function normalizeUri(uri: string): string {
   if (!uri.startsWith("file://")) return uri;
   const known = realUris.get(uri);
   if (known !== undefined) return known;
-  try {
-    const filePath = fileURLToPath(uri);
-    const realPath = realpathSync(filePath);
-    const realUri = pathToFileURL(realPath).href;
+  const realUri = realUriNow(uri);
+  if (realUri !== undefined) {
     if (realUris.size >= REAL_URIS_MAX) realUris.clear();
     realUris.set(uri, realUri);
     return realUri;
+  }
+  // File may not exist yet (e.g., created event before file is written).
+  // Fall back to path normalization only.
+  try {
+    return pathToFileURL(fileURLToPath(uri)).href;
   } catch {
-    // File may not exist yet (e.g., created event before file is written).
-    // Fall back to path normalization only.
-    try {
-      const filePath = fileURLToPath(uri);
-      return pathToFileURL(filePath).href;
-    } catch {
-      return uri;
-    }
+    return uri;
+  }
+}
+
+/** Where a path leads at this moment, asked of the disk; undefined when there is nothing. */
+export function realUriNow(uri: string): string | undefined {
+  try {
+    return pathToFileURL(realpathSync(fileURLToPath(uri))).href;
+  } catch {
+    return undefined;
   }
 }
 

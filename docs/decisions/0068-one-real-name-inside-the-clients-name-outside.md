@@ -17,7 +17,8 @@ The same happens below the root. A module folder that is linked into the project
 
 - An open document has the client's own URI, letter for letter. Another file has the client's name of the folder it is in.
 - When the client has a folder open by both names, the real one is used.
-- When it opens one file by two names, those are two texts, and the second one keeps its own name inside. This is as before.
+- When it opens one file by two names, those are two texts, and the second one keeps its own name inside. This is as before. When the first one closes, the second gets the real name: it is the text that counts then, and the one to edit.
+- A link can lead elsewhere during the session, as `current` does from one release to the next. At each message, and before an answer goes out, the links that names go through are asked again: the folders the client has open and the documents it opened through a link. When one moved, each document below it is closed inside by its old name and opened by the new one, and the index is made anew, as after a change of the folders (ADR 0062). A request waits for that.
 - In `didChangeWatchedFiles` and in `oldUri` and `newUri` a link keeps its own last name: renaming a link is not renaming what it leads to (ADR 0066).
 - Without a link nothing that goes out is read or copied.
 
@@ -34,8 +35,12 @@ The same happens below the root. A module folder that is linked into the project
 - An `X.pmod` that is a link to a folder with another name: its files do not see the names of its `module.pmod` without a path to it, because by its real path the folder is no module.
 - A link to a folder with a great many files makes the first search longer. The setting `indexing.ignoreGlobs` leaves it out.
 
+- With the link of the workspace moved during the session, in 18 cases (the file kept open, opened again or opened later; with a client that watches files or not): 12 renames that change the program with the names decided once, 8 of them right or refused before this decision; 0 now.
+- Asking where the links lead costs one `realpath` for each folder and each document opened through a link at every message.
+
 ## Alternatives
 
+- **Refuse the rename once a link moved.** It is safe, and useless until the editor is started again; every other request would go on answering about the old files.
 - **Compare by the real path wherever two names meet.** The resolver, the documents, the folder list, the overrides and the file rename each do; the next one that is forgotten fails without a message again.
 - **Keep the client's name inside.** Files that the client never named, such as those the resolver finds, have only a real name, and a link below the root gives one file two names again.
 - **Refuse a rename when the workspace is a link.** It says no to something that can be done right.

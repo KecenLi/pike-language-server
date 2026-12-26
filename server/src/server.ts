@@ -62,7 +62,11 @@ export interface PikeServer {
 }
 
 export function createPikeServer(toClient: Connection): PikeServer {
-  const connection = withRealNames(toClient, () => ctx.clientFolders);
+  const connection = withRealNames(toClient, {
+    clientFolders: () => ctx.clientFolders,
+    document: (name) => ctx.documents.get(name),
+    linksMoved: () => ctx.linksMoved?.(),
+  });
   const ctx: ServerContext = createServerContext(connection);
 
   // -- Initialization handlers --
