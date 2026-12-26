@@ -116,8 +116,9 @@ test.each(Object.keys(TEXTS))("%s", async (what) => {
     "named.pike": `Zoo.${MODULE} first;\n${text}\n`,
   });
   editor.open("main.pike");
-  // The rename is asked for without the client, and must not overtake what the client has sent.
-  await askSomethingElse();
+  // The rename is asked for without the client, and must not overtake what the client has sent. Hover waits
+  // until that is in the index, as a rename from a client does; what asks about the text alone does not.
+  await editor.server.client.sendRequest("textDocument/hover", { textDocument: { uri: editor.uri("main.pike") }, position: { line: 0, character: 5 } });
   // The file, the folder of the module, and the long file itself, which is searched for what it names beside it.
   const edit = await askWhileOthersAsk(`Zoo.pmod/${MODULE}.pike`, "Zoo.pmod/Lynx.pike");
   if (editor.messages.length === 0) expect(Object.keys(edit?.changes ?? {})).toContain(editor.uri("main.pike"));
