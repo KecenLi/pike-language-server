@@ -60,7 +60,8 @@ async function createServer(): Promise<TestContext> {
 
 async function teardown(ctx: TestContext): Promise<void> {
   // Without it the timers of each server run on, and drop trees of the servers of later test files.
-  await ctx.client.sendRequest("shutdown");
+  // They stop at its start, so its end is not waited for long.
+  await Promise.race([ctx.client.sendRequest("shutdown").catch(() => {}), new Promise(done => setTimeout(done, 500))]);
   ctx.c2s.destroy();
   ctx.s2c.destroy();
 }
