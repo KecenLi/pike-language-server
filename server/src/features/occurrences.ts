@@ -35,7 +35,7 @@ import { isFile, keyOf, overrideFamily, type OverrideFamily } from "./overrideFa
 import { foundByName } from "./foundByName";
 import { PassedNames } from "./passedNames";
 import { selfLookup, type Lookup } from "./selfLookup";
-import { isProgram, programPaths, scopeChain, type SourceFile } from "./programPaths";
+import { isProgram, programCutShort, programPaths, scopeChain, type SourceFile } from "./programPaths";
 import { isAccess, declOccurrenceRangeAt, getLocalDeclarationAt, isWrittenInFile } from "./query";
 import { declarationsNamed, pathDeclarations, referencesAt, referencesNamed } from "./tableLookup";
 import { readDocument } from "./accessResolver";
@@ -81,6 +81,8 @@ export interface Occurrences extends OverrideFamily {
   files: SourceFile[];
   /** Their texts, each read once for all that a rename asks of it. */
   read: (uri: string) => Promise<string | null>;
+  /** A program that was read only in part, as it has too many inherits: it can have more uses. */
+  cutShort: SourceFile | null;
   /** Only bare names in the text of one file can mean it: it is a local or private. */
   isOwnText: boolean;
 }
@@ -160,7 +162,7 @@ async function occurrencesOf(query: Query, name: string, target: Located): Promi
   // A library cannot name what only a workspace declares.
   const reachable = query.files.filter(({ uri }) => !isLibrary(uri) || isLibrary(target.uri));
   const { files, isOwnText } = await reachOf(query.ctx, reachable, family.declarations);
-  const found: Occurrences = { name, ...family, uses: [], doubts: [], lookup: null, files, read: query.read, isOwnText };
+  const found: Occurrences = { name, ...family, uses: [], doubts: [], lookup: null, files, read: query.read, cutShort: null, isOwnText };
   const passed = new PassedNames({
     ...query, files, canReach: async (file, at) => await verdictOnMember(query, file, accessAt(name, at), new Set(family.declarations.map(keyOf))) !== "no",
   });
@@ -175,6 +177,7 @@ async function occurrencesOf(query: Query, name: string, target: Located): Promi
     found.doubts = found.doubts.filter(({ doubt }) => doubt !== "macro");
   }
   if (query.inText && !isOwnText) found.lookup = await selfLookup(query, files, name, family) ?? await foundByName(query, files, name, family);
+  found.cutShort = programCutShort(query.ctx);
   return found;
 }
 

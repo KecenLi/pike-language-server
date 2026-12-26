@@ -38,14 +38,21 @@ export interface ProgramPath {
 const INCLUDE_DEPTH_MAX = 8;
 
 /**
- * Inherits and imports of one program that are followed. The first name of each
+ * Inherits and imports of one scope that are followed. The first name of each
  * is looked up through all those above it, so 3,000 imports held the server for
  * 14 s. The most in one file of Roxen 6.1 and Pike's library is 224.
  */
 export const PATHS_MAX = 500;
+/** The `order` of a path that is not followed. */
+export const LEFT_OUT = -1;
 
 /** Collected once per request: every name of a query asks for the same few files. */
 const collected = new WeakMap<ResolutionContext, Map<SymbolTable, Promise<ProgramPath[]>>>();
+/** By request, the first program it read that has more paths than are followed: what it says of a name can be wrong. */
+const cutShort = new WeakMap<ResolutionContext, SourceFile>();
+
+/** The program that `ctx` was used to read only in part, if there is one. */
+export const programCutShort = (ctx: ResolutionContext): SourceFile | null => cutShort.get(ctx) ?? null;
 
 /** The inherits and imports of `file` and of the headers it includes, in textual order. */
 export function programPaths(ctx: ResolutionContext, file: SourceFile): Promise<ProgramPath[]> {
@@ -57,9 +64,16 @@ export function programPaths(ctx: ResolutionContext, file: SourceFile): Promise<
 }
 
 async function collectPaths(ctx: ResolutionContext, file: SourceFile): Promise<ProgramPath[]> {
-  const out: ProgramPath[] = [];
-  await collectInto(ctx, file, null, new Set([file.uri]), out, 0);
-  return out;
+  const all: ProgramPath[] = [];
+  await collectInto(ctx, file, null, new Set([file.uri]), all, 0);
+  const counts = new Map<number, number>();
+  const followed = all.filter(({ scopeId }) => {
+    const count = (counts.get(scopeId) ?? 0) + 1;
+    counts.set(scopeId, count);
+    return count <= PATHS_MAX;
+  });
+  if (followed.length < all.length && !cutShort.has(ctx)) cutShort.set(ctx, file);
+  return followed;
 }
 
 /** `includedIn` is where the `#include` stands, or null for the file itself. */
@@ -69,7 +83,6 @@ async function collectInto(
 ): Promise<void> {
   const { table, uri } = file;
   for (const decl of writtenPaths(table)) {
-    if (out.length >= PATHS_MAX) return;
     // A path inside a class of the header takes effect only in that class.
     const isTopLevel = table.scopeById.get(decl.scopeId)?.kind === "file";
     if (includedIn !== null && !isTopLevel) continue;
@@ -193,5 +206,6 @@ export async function programPathOf(
 ): Promise<ProgramPath> {
   const paths = await programPaths(ctx, file);
   const known = paths.find(path => path.decl.id === decl.id && path.uri === file.uri);
-  return known ?? { decl, uri: file.uri, scopeId: decl.scopeId, order: paths.length, at: decl.range.start };
+  const isLeftOut = !known && pathsInScope(paths, decl.scopeId).length >= PATHS_MAX;
+  return known ?? { decl, uri: file.uri, scopeId: decl.scopeId, order: isLeftOut ? LEFT_OUT : paths.length, at: decl.range.start };
 }

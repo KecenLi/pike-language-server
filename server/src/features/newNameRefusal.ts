@@ -27,9 +27,9 @@ import { foundByName } from "./foundByName";
 import { accessAt, spelled, type Occurrences } from "./occurrences";
 import { INDEXERS, PassedNames } from "./passedNames";
 import { includedNamed, keyOf } from "./overrideFamily";
-import { countsAt, isProgram, pathsInScope, programPaths, scopeChain, type SourceFile } from "./programPaths";
+import { countsAt, isProgram, pathsInScope, programCutShort, programPaths, scopeChain, type SourceFile } from "./programPaths";
 import { isAccess, isWrittenInFile } from "./query";
-import { placeOfUse } from "./renameRefusal";
+import { placeOfUse, tooManyPaths } from "./renameRefusal";
 import { holds } from "./scope-helpers";
 import { inheritMatchesQualifier } from "./scopeQualifier";
 import { selfLookup } from "./selfLookup";
@@ -60,10 +60,16 @@ export async function newNameRefusal(
   const check: Check = { index, ctx, typer, found, newName, family, programs: new Map(), turn: new RequestTurn(token) };
   try {
     return await charsetRefusal(index, found, newName) ?? calledByPike(check) ?? await macroNamed(check) ?? await replacedByMacro(check) ??
-      await declaredBeside(check) ?? await otherwiseBound(check) ?? await usedAlready(check) ?? await foundAsNew(check) ?? await passedAsName(check);
+      await declaredBeside(check) ?? await otherwiseBound(check) ?? await usedAlready(check) ?? await foundAsNew(check) ?? await passedAsName(check) ?? readInPart(check);
   } finally {
     typer.dispose();
   }
+}
+
+/** A program of which only a part was read can have the new name already. Asked last, when all was read. */
+function readInPart({ index, ctx, newName }: Check): string | null {
+  const program = programCutShort(ctx);
+  return program && `${tooManyPaths(index, program.uri)}, and one that is left out can have a "${newName}" already. ${CHOOSE}`;
 }
 
 function calledByPike({ found, newName }: Check): string | null {

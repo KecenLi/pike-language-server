@@ -22,7 +22,7 @@ import { bindModulePath, targetOf } from "./nameBinding";
 import { protectedNames } from "./navigationRefactoring";
 import { occurrencesOfFile, type Doubt, type Occurrences, type Use } from "./occurrences";
 import { addReach, FileName, pathsTo, type PathUse, type Reach, type WrittenPath } from "./pathsInText";
-import type { SourceFile } from "./programPaths";
+import { PATHS_MAX, type SourceFile } from "./programPaths";
 import { receiverSourceOf, type ReceiverSource } from "./receiverText";
 import { DOUBTS, placeOfUse } from "./renameRefusal";
 import { refusedSpelling, unrecordedSpelling, type Spelling } from "./renameText";
@@ -131,10 +131,11 @@ export async function usesInCode(index: WorkspaceIndex, uri: string, path: strin
   return { found, unread: unrecorded ?? await refusedSpelling(index, name) };
 }
 
-function doubtsInCode({ found: { name, doubts }, unread }: UsesInCode): PlaceInDoubt[] {
+function doubtsInCode({ found: { name, doubts, cutShort }, unread }: UsesInCode): PlaceInDoubt[] {
   return [
     ...doubts.map(({ uri, ref: { loc }, doubt }) => ({ uri, at: loc, why: ` may name this "${name}" too: ${DOUBTS[doubt]}.` })),
     ...(unread ? [{ uri: unread.uri, at: unread, why: ` spells "${name}" in code that could not be read.` }] : []),
+    ...(cutShort ? [{ uri: cutShort.uri, at: { line: 0, character: 0 }, why: ` begins a file with more than ${PATHS_MAX} inherits and imports in one scope. Those that are left out may name this "${name}" too.` }] : []),
   ];
 }
 
