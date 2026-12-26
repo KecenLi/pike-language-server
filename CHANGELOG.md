@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.1] — 2026-12-26
+
 ### Fixed
 
 - **A workspace opened through a symbolic link is one workspace** (#407, ADR 0068). With `~/app` leading to `/data/app`, a rename left uses out without a message, and read files with unsaved changes from the disk. The editor sees its own paths in every answer. The index cache stays where it was. When the link leads elsewhere during the session, as `current` does after a new release, the server follows without a restart.
