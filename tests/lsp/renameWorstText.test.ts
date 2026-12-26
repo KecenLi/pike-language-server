@@ -3,9 +3,8 @@
  * one request that reads the same part again and again makes every other wait.
  *
  * Each text here is 300 KB of one kind, the worst for something a rename reads
- * whole; more of it where that is not enough to be stuck. While it runs, the
- * server is asked something else, which must be answered, and the rename itself
- * must end: with its edits or a reason.
+ * whole. While it runs, the server is asked something else, which must be
+ * answered, and the rename itself must end: with its edits or a reason.
  */
 
 import { afterEach, beforeAll, expect, test } from "bun:test";
@@ -20,12 +19,6 @@ const CHARS = 300_000;
 /** A step that has not ended after this long is stuck. A sound search takes a tenth of it. */
 const STUCK_MS = 20_000;
 const many = (part: string, chars = CHARS): string => part.repeat(Math.ceil(chars / part.length));
-
-/** Another name for each class: one name for all would make them classes that replace each other. */
-function classes(chars: number): string {
-  const each = Array.from({ length: chars / 45 }, (_, number) => `class Both${number} { inherit Open; inherit Given; }`);
-  return each.join("\n");
-}
 
 /** Beside `int age`, which is renamed, and `class Box`, which has a member of that name. */
 const TEXTS: Record<string, string> = {
@@ -45,7 +38,6 @@ const TEXTS: Record<string, string> = {
   "names put together": `int f(object o, string s) { return ${many('o["ag" + s] + ')}0; }`,
   "indices of an object": `int f(Box o) { return ${many("sizeof(indices(o)) + ")}0; }`,
   "indices of a long chain": `int f(Box o) { return indices(o${many("->a")}; }`,
-  "classes that each inherit two others": `class Open { extern int age; }\nclass Given { int age = 1; }\n${classes(900_000)}`,
   "a condition with spaces after an arrow": `#if constant(a.${many(" ")}age)\n#endif`,
 };
 
@@ -69,3 +61,25 @@ test.each(Object.keys(TEXTS))("%s", async (what) => {
   await server.client.sendRequest("textDocument/foldingRange", { textDocument: { uri } });
   expect(await renamed).toMatch(/^renamed$|nothing was changed/);
 }, STUCK_MS);
+
+test("the inherits of a file are not read again for each one", async () => {
+  root = mkdtempSync(join(tmpdir(), "rename-worst-"));
+  const uri = pathToFileURL(join(root, "main.pike")).href;
+  // Another name for each: classes of one name would replace each other.
+  const classes = Array.from({ length: 12_000 }, (_, number) => `class Both${number} { inherit Open; inherit Given; }\n`).join("");
+  const text = `class Open { extern int age; }\nclass Given { int age = 1; }\n${classes}`;
+  writeFileSync(join(root, "main.pike"), text);
+  server = await createTestServer({ rootUri: pathToFileURL(root).href, initializationOptions: { diagnosticMode: "off" } });
+  const startMs = performance.now();
+  server.openDoc(uri, text);
+  await server.client.sendRequest("textDocument/hover", { textDocument: { uri }, position: { line: 0, character: 24 } });
+  const readMs = performance.now() - startMs;
+  const { changes } = await server.client.sendRequest("textDocument/rename", {
+    textDocument: { uri }, position: { line: 0, character: 24 }, newName: "years",
+  }) as { changes: Record<string, unknown[]> };
+  expect(changes[uri]).toHaveLength(2);
+  const renameMs = performance.now() - startMs - readMs;
+  // Compared with reading the same text once, so a slow machine is slow at both:
+  // 0.13 to 0.15 of it, and 2.0 to 2.4 with all inherits read for each.
+  expect(renameMs / readMs).toBeLessThan(0.6);
+}, 120_000);
