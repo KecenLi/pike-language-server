@@ -703,6 +703,7 @@ From batch 2 (`fix/nothing-hangs`).
 - The gate for slow patterns does not see a loop of `matchAll` or `indexOf` that starts again at each match.
 - `extractParamsFromStdlibSignature` finds no parameters when a type among them has brackets inside brackets.
 - With the grammar of tree-sitter-pike#30, `block_comment` has a child. Whoever vendors it looks at the walk to the first leaf in `diagnostics.ts` (`while (leaf.firstChild)`) and runs the whole suite.
+- Many tests have the default limit of 5 s of wall time, hooks too. In a whole run on this machine with a load of 20 to 37, one or two of 5,083 pass it, another one each time (`canary.test.ts`, a `beforeAll` of `documentSymbol.test.ts`). CI does not show it.
 - A document whose URI is no path on this machine (`file://server/share/a.pike` on Linux, `a%2Fb.pike`) has no compiler messages: `uriToPath` throws in `publishFindings`, and an "unhandledRejection (fatal)" is logged. The server goes on.
 
 ## Outcomes & Retrospective
