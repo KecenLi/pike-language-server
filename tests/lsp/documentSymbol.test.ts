@@ -58,7 +58,9 @@ async function createServer(): Promise<TestContext> {
   return { client, server, c2s, s2c };
 }
 
-function teardown(ctx: TestContext): void {
+async function teardown(ctx: TestContext): Promise<void> {
+  // Without it the timers of each server run on, and drop trees of the servers of later test files.
+  await ctx.client.sendRequest("shutdown");
   ctx.c2s.destroy();
   ctx.s2c.destroy();
 }

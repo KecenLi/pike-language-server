@@ -79,7 +79,7 @@ async function runningServer(): Promise<StdioServer> {
   current.open(OTHER, "int legs = 4;\n");
   return current;
 }
-afterAll(() => current?.stop());
+afterAll(() => current?.stop(), 60_000);
 
 class Stuck extends Error {}
 /** The answer to a hover in the other file, and the CPU time it waited for. */

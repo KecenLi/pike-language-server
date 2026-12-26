@@ -8,19 +8,25 @@
  * size. Work in proportion costs four times the CPU time then, work that grows
  * with the power 1.5 eight times and quadratic work sixteen. Seven is allowed:
  * the most that was measured in one try is 5.5, for the keys of a mapping.
- * CPU time of the process, not wall time, and the least of a few tries, so that
- * a busy machine does not fail it. A second request is sent right behind the
- * first, and what it has to wait for grows no faster either.
+ * CPU time, not wall time, and the least of a few tries, so that a busy machine
+ * does not fail it. A second request is sent right behind the first, and what it
+ * has to wait for grows no faster either.
+ *
+ * The server is a process of its own, and only its main thread counts. In the
+ * process of the tests, the memory governors of earlier test servers dropped the
+ * tree of the document at any time, and its answer was measured with a parse.
  */
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { createTestServer, waitForIndexed, type TestServer } from "../lsp/helpers";
+import { readFileSync } from "node:fs";
+import { startStdioServer, type StdioServer } from "../helpers/stdioClient";
 
 /** For two doublings. */
 const GROWTH_MAX = 7;
 /** Below this the work that does not depend on the input counts for too much. */
 const CPU_MS_MIN = 20;
-const TRIES_MAX = 4;
+/** The least cost is found sooner or later, also when each core has other work. One try is enough mostly. */
+const TRIES_MAX = 10;
 const METHODS = ["completion", "hover", "definition"] as const;
 
 const CLASS = "class Dog { int bark() { return 1; } }\n";
@@ -53,12 +59,13 @@ const SHAPES: Record<string, { size: number; code: (size: number) => string }> =
   "macros that use each other": { size: 1_000, code: size => `${times(size, index => `#define M${index} M${index + 1} = 1\n`)}${within(`${times(size, index => `  M${index};\n`)}  x->§bark();`)}` },
 };
 
-let server: TestServer;
+let server: StdioServer;
 let documents = 0;
-beforeAll(async () => { server = await createTestServer({ initializationOptions: { trust: "syntaxOnly" } }); });
-afterAll(async () => { await server.teardown(); });
+beforeAll(async () => { server = await startStdioServer({ initialize: { initializationOptions: { trust: "syntaxOnly" } } }); }, 60_000);
+afterAll(async () => { await server.stop(); }, 60_000);
 
-const cpuMs = (): number => { const { user, system } = process.cpuUsage(); return (user + system) / 1000; };
+/** Of the main thread: the others compile and collect garbage, and when they do depends on the machine. */
+const cpuMs = (): number => Number(readFileSync(`/proc/${server.pid}/schedstat`, "utf8").split(" ")[0]) / 1e6;
 
 /** Nothing is left of the work that opening a document starts. Bounded by the test timeout. */
 async function settle(): Promise<void> {
@@ -70,8 +77,10 @@ async function settle(): Promise<void> {
 
 async function open(marked: string): Promise<{ textDocument: { uri: string }; position: { line: number; character: number } }> {
   const before = marked.slice(0, marked.indexOf("§")).split("\n");
-  const uri = server.openDoc(`file:///request-growth/${documents++}.pike`, marked.replace("§", ""));
-  await waitForIndexed(server, [uri]);
+  const uri = `file:///request-growth/${documents++}.pike`;
+  server.open(uri, marked.replace("§", ""));
+  // Its answer needs the file read.
+  await server.client.sendRequest("textDocument/documentSymbol", { textDocument: { uri } });
   return { textDocument: { uri }, position: { line: before.length - 1, character: before[before.length - 1].length } };
 }
 
@@ -87,7 +96,7 @@ async function costOf(method: string, code: string): Promise<Cost> {
     server.client.sendRequest(`textDocument/${method}`, place).then(() => { cost.answer = cpuMs() - from; }),
     server.client.sendRequest("textDocument/hover", other).then(() => { cost.secondAnswer = cpuMs() - from; }),
   ]);
-  for (const { textDocument } of [place, other]) server.client.sendNotification("textDocument/didClose", { textDocument });
+  for (const { textDocument } of [place, other]) void server.client.sendNotification("textDocument/didClose", { textDocument });
   return cost;
 }
 
@@ -107,7 +116,7 @@ describe("four times the input costs less than seven times the CPU", () => {
     }
     if (process.env.GROWTH_REPORT) console.log(`${method}, ${shape}: ${small.answer.toFixed(0)} -> ${large.answer.toFixed(0)} ms, second ${small.secondAnswer.toFixed(0)} -> ${large.secondAnswer.toFixed(0)} ms`);
     expect(grown()).toBeLessThan(GROWTH_MAX);
-  }, 60_000);
+  }, 300_000);
 });
 
 test("a second request is answered while a long one runs", async () => {
@@ -123,4 +132,4 @@ test("a second request is answered while a long one runs", async () => {
     server.client.sendRequest("textDocument/hover", other).then(() => answered.push("second")),
   ]);
   expect(answered).toEqual(["second", "long"]);
-});
+}, 300_000);
