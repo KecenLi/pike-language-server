@@ -141,9 +141,9 @@ async function connectOverrides(search: Search): Promise<void> {
 async function connectSiblings({ ctx, files }: Workspace, search: Search): Promise<void> {
   if (isOwnToEachClass(search.name) || !search.groups.some(({ declarations }) => isLeftOpen(declarations))) return;
   for (const file of files) {
-    const inherits = (await programPaths(ctx, file)).filter(({ decl }) => decl.kind === "inherit").map(({ scopeId }) => scopeId);
-    const ofSeveral = new Set(inherits.filter((scopeId, index) => inherits.indexOf(scopeId) !== index));
-    for (const scopeId of ofSeveral) {
+    const paths = await programPaths(ctx, file);
+    for (const scopeId of new Set(paths.map(path => path.scopeId))) {
+      if (pathsInScope(paths, scopeId).filter(({ decl }) => decl.kind === "inherit").length < 2) continue;
       const scope = file.table.scopeById.get(scopeId);
       const provided = scope ? await overriddenBy(search, { file, scope }, new Map(), 0) : [];
       if (!isLeftOpen(provided)) continue;

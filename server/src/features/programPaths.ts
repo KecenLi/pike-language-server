@@ -101,11 +101,25 @@ export function scopeChain(table: SymbolTable, from: number | null): Scope[] {
  * and the LAST one written first. With `class K { inherit A; inherit B; }` and
  * `f` in both, Pike 8.0.1116 answers B's.
  */
-export function pathsInScope(paths: readonly ProgramPath[], scopeId: number): ProgramPath[] {
+export function pathsInScope(paths: readonly ProgramPath[], scopeId: number): readonly ProgramPath[] {
+  let byScope = pathsByScope.get(paths);
+  if (!byScope) pathsByScope.set(paths, byScope = groupByScope(paths));
+  return byScope.get(scopeId) ?? [];
+}
+
+/** Sorted once for each list: a file with thousands of classes asks for the paths of every one. */
+const pathsByScope = new WeakMap<readonly ProgramPath[], Map<number, ProgramPath[]>>();
+
+function groupByScope(paths: readonly ProgramPath[]): Map<number, ProgramPath[]> {
   const isImport = (path: ProgramPath): number => path.decl.kind === "import" ? 1 : 0;
-  return paths
-    .filter(path => path.scopeId === scopeId)
-    .sort((a, b) => isImport(a) - isImport(b) || b.order - a.order);
+  const byScope = new Map<number, ProgramPath[]>();
+  for (const path of paths) {
+    const known = byScope.get(path.scopeId);
+    if (known) known.push(path);
+    else byScope.set(path.scopeId, [path]);
+  }
+  for (const inScope of byScope.values()) inScope.sort((a, b) => isImport(a) - isImport(b) || b.order - a.order);
+  return byScope;
 }
 
 /** The scopes around a place, program by program: the blocks in one, then the program itself. */

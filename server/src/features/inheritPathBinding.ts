@@ -60,7 +60,7 @@ async function bindHead(
   ctx: ResolutionContext, file: SourceFile, path: ProgramPath, programs: ResolvedPrograms,
   qualifier: string | undefined, head: string,
 ): Promise<Target | null> {
-  const above = (await programPaths(ctx, file)).filter(other => other.order < path.order);
+  const all = await programPaths(ctx, file);
   const ref: Reference = {
     name: head, loc: path.decl.nameRange.start, kind: "identifier", resolvesTo: null, confidence: "low",
   };
@@ -68,8 +68,8 @@ async function bindHead(
     const isOwnNamed = qualifier === undefined || (qualifier === "global" && scope.kind === "file");
     const own = isOwnNamed ? await ownProgram(ctx, file, scope, head) : null;
     if (own) return own;
-    const paths = pathsInScope(above, scope.id).filter(({ decl }) =>
-      qualifier === undefined || inheritMatchesQualifier(decl, qualifier) || (isOwnNamed && decl.kind === "inherit"));
+    const paths = pathsInScope(all, scope.id).filter(({ decl, order }) => order < path.order && (
+      qualifier === undefined || inheritMatchesQualifier(decl, qualifier) || (isOwnNamed && decl.kind === "inherit")));
     const found = await searchPaths(ctx, ref, file, paths, programs, new Set(), 0);
     if (found && PROGRAM_KINDS.has(found.decl.kind)) return found;
   }

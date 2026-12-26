@@ -3,8 +3,9 @@
  * one request that reads the same part again and again makes every other wait.
  *
  * Each text here is 300 KB of one kind, the worst for something a rename reads
- * whole. While it runs, the server is asked something else, which must be
- * answered, and the rename itself must end: with its edits or a reason.
+ * whole; more of it where that is not enough to be stuck. While it runs, the
+ * server is asked something else, which must be answered, and the rename itself
+ * must end: with its edits or a reason.
  */
 
 import { afterEach, beforeAll, expect, test } from "bun:test";
@@ -19,6 +20,12 @@ const CHARS = 300_000;
 /** A step that has not ended after this long is stuck. A sound search takes a tenth of it. */
 const STUCK_MS = 20_000;
 const many = (part: string, chars = CHARS): string => part.repeat(Math.ceil(chars / part.length));
+
+/** Another name for each class: one name for all would make them classes that replace each other. */
+function classes(chars: number): string {
+  const each = Array.from({ length: chars / 45 }, (_, number) => `class Both${number} { inherit Open; inherit Given; }`);
+  return each.join("\n");
+}
 
 /** Beside `int age`, which is renamed, and `class Box`, which has a member of that name. */
 const TEXTS: Record<string, string> = {
@@ -38,6 +45,7 @@ const TEXTS: Record<string, string> = {
   "names put together": `int f(object o, string s) { return ${many('o["ag" + s] + ')}0; }`,
   "indices of an object": `int f(Box o) { return ${many("sizeof(indices(o)) + ")}0; }`,
   "indices of a long chain": `int f(Box o) { return indices(o${many("->a")}; }`,
+  "classes that each inherit two others": `class Open { extern int age; }\nclass Given { int age = 1; }\n${classes(900_000)}`,
   "a condition with spaces after an arrow": `#if constant(a.${many(" ")}age)\n#endif`,
 };
 

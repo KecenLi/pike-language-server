@@ -79,9 +79,11 @@ function locate(uri: string, decl: Declaration): { uri: string; decl: Declaratio
 /**
  * Programs already resolved during one query, by inherit. An inherit still
  * being resolved maps to null, which ends a cycle of inherits that name each
- * other, and no inherit is resolved twice however many paths reach it.
+ * other, and no inherit is resolved twice however many paths reach it. A path
+ * that leads nowhere is a key itself: a file can have thousands, and each one
+ * looks at all above it.
  */
-export type ResolvedPrograms = Map<string, Target | null>;
+export type ResolvedPrograms = Map<string | ProgramPath, Target | null>;
 
 /** Constants followed that are each another name of the next. */
 const ALIASES_MAX = 16;
@@ -125,6 +127,7 @@ export async function pathDeclaration(
   programs.set(key, null);
   const target = await findInheritedProgram(ctx, file, path, programs);
   programs.set(key, target);
+  if (!target) programs.set(path, null);
   return target;
 }
 
@@ -187,6 +190,7 @@ export async function searchPaths(
   let prototype: Target | null = null;
   let prototypeScopeId: number | null = null;
   for (const path of paths) {
+    if (programs.has(path)) continue;
     const isImport = path.decl.kind === "import";
     // Only the same program's other inherits can define it, not an outer class's.
     if (prototype && (path.scopeId !== prototypeScopeId || isImport)) return prototype;
