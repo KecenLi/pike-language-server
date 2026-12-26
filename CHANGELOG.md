@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.0] — 2026-12-26
+
 ### Security
 
 - **The compiler can be kept off for code you do not trust** (ADR 0046). Compiling Pike runs code from the workspace, and the server compiles a file when it is opened. The README now says so.
