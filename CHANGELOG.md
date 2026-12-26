@@ -9,11 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Security
-
-- **The compiler can be kept off for code you do not trust** (ADR 0046). Compiling Pike runs code from the workspace, and the server compiles a file when it is opened. The README now says so.
-  - VS Code: in Restricted Mode the extension now works without starting Pike and ignores the workspace's path settings, instead of being disabled. The status bar says "compiler checks off: workspace not trusted". Trusting the workspace switches the compiler on.
-  - Other editors: the new initialization option `trust: "syntaxOnly"` does the same. The default, `"full"`, changes nothing. It is read at the top of `initializationOptions` only: a `trust` among the `pike` settings can switch the compiler off, never on.
+## [0.11.0] — 2026-12-26
 
 ### Added
 
@@ -203,6 +199,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The [Helix guide](./docs/helix-installation.md) no longer links a download that does not exist, and says that highlighting needs Helix 25.07 or newer (read from its source, not run).
   - The settings `indexing.mode` `full` and `auto` say what they do: `full` stops at 500 files, and `auto` indexes only a workspace of at most 500 files.
   - [Known limitations](./docs/known-limitations.md) lists open issues only. CI checks that a pull request which closes one removes its line, and asks GitHub daily about the rest.
+
+### Security
+
+- **The compiler can be kept off for code you do not trust** (ADR 0046). Compiling Pike runs code from the workspace, and the server compiles a file when it is opened. The README now says so.
+  - VS Code: in Restricted Mode the extension now works without starting Pike and ignores the workspace's path settings, instead of being disabled. The status bar says "compiler checks off: workspace not trusted". Trusting the workspace switches the compiler on.
+  - Other editors: the new initialization option `trust: "syntaxOnly"` does the same. The default, `"full"`, changes nothing. It is read at the top of `initializationOptions` only: a `trust` among the `pike` settings can switch the compiler off, never on.
 
 ## [0.10.2] — 2026-12-23
 
