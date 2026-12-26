@@ -20,7 +20,7 @@ import { declarationsNamed, scopeDeclarationsNamed } from "./tableLookup";
 import { inheritMatchesQualifier, inheritSearchScope } from "./scopeQualifier";
 import { bindPathHead } from "./inheritPathBinding";
 import { bindModulePath, entityOf, memberOf, scopeAt, targetOf, writtenAt } from "./nameBinding";
-import { countsAt, PATHS_MAX, pathsInScope, pathsReachableBy, programPaths, scopeChain, type ProgramPath, type SourceFile } from "./programPaths";
+import { countsAt, LEFT_OUT, pathsInProgram, pathsInScope, pathsReachableBy, programPaths, scopeChain, type ProgramPath, type SourceFile } from "./programPaths";
 
 // ---------------------------------------------------------------------------
 // Context interface
@@ -79,23 +79,49 @@ function locate(uri: string, decl: Declaration): { uri: string; decl: Declaratio
 /**
  * Programs already resolved during one query, by inherit. An inherit still
  * being resolved maps to null, which ends a cycle of inherits that name each
- * other, and no inherit is resolved twice however many paths reach it.
+ * other, and no inherit is resolved twice however many paths reach it. A path
+ * that leads nowhere is a key itself: a file can have thousands, and each one
+ * looks at all above it.
  */
-export type ResolvedPrograms = Map<string, Target | null>;
+export type ResolvedPrograms = Map<string | ProgramPath, Target | null>;
+
+/** Constants followed that are each another name of the next. */
+const ALIASES_MAX = 16;
 
 /**
- * The program an inherit names, or the module an import names: its URI ends in
- * "/" for a directory without a module.pmod. Every walk of an inherit chain
- * goes through here, so following a member finds whatever following the
- * inherit itself finds.
- *
- * `file` is the one that is compiled. The path may be written in a header it
- * includes, and then sees the names of `file` too.
+ * The program an inherit brings in, or the module of an import. Every walk of
+ * an inherit chain goes through here. With `constant Alias = Second;` and
+ * `inherit Alias;` that is Second, though the name leads to the constant; the
+ * constant itself is the answer when its value does not say which program it is.
  */
 export async function resolveInheritedProgram(
   ctx: ResolutionContext, file: SourceFile, path: ProgramPath, programs: ResolvedPrograms,
 ): Promise<Target | null> {
-  if (path.order >= PATHS_MAX) return null;
+  let target = await pathDeclaration(ctx, file, path, programs);
+  for (let hop = 0; target && hop < ALIASES_MAX; hop++) {
+    const name: string | undefined = target.decl.programPath ?? (target.decl.kind === "typedef" ? target.decl.declaredType : undefined);
+    const entity = name === undefined ? null : await entityOf(ctx, target.uri, target.decl);
+    if (name === undefined || entity?.kind !== "declaration") break;
+    const { table, uri, decl } = entity;
+    const alias: ProgramPath = { decl: { ...decl, kind: "inherit", name }, uri, scopeId: decl.scopeId, order: Infinity, at: decl.range.start };
+    const next = await pathDeclaration(ctx, { table, uri }, alias, programs);
+    if (!next) break;
+    target = next;
+  }
+  return target;
+}
+
+/**
+ * What the path of an inherit or import names: a class, a constant, a file or a
+ * module, whose URI ends in "/" for a directory without a module.pmod.
+ *
+ * `file` is the one that is compiled. The path may be written in a header it
+ * includes, and then sees the names of `file` too.
+ */
+export async function pathDeclaration(
+  ctx: ResolutionContext, file: SourceFile, path: ProgramPath, programs: ResolvedPrograms,
+): Promise<Target | null> {
+  if (path.order === LEFT_OUT) return null;
   // Under the URIs as they are first: each import asks for all those above it,
   // and to normalize a URI reads the disk. 500 imports did that 250,000 times.
   const asWritten = `${file.uri}#${path.uri}#${path.decl.id}`;
@@ -108,6 +134,7 @@ export async function resolveInheritedProgram(
   const target = await findInheritedProgram(ctx, file, path, programs);
   programs.set(key, target);
   programs.set(asWritten, target);
+  if (!target) programs.set(path, null);
   return target;
 }
 
@@ -170,6 +197,7 @@ export async function searchPaths(
   let prototype: Target | null = null;
   let prototypeScopeId: number | null = null;
   for (const path of paths) {
+    if (programs.has(path)) continue;
     const isImport = path.decl.kind === "import";
     // Only the same program's other inherits can define it, not an outer class's.
     if (prototype && (path.scopeId !== prototypeScopeId || isImport)) return prototype;
@@ -321,6 +349,8 @@ async function programsAbove(
 /** One program whose inherits are searched, instead of all around a reference. */
 export interface ProgramSearch {
   scope: Scope;
+  /** The blocks in it around the name, from the inside out: they can have imports. */
+  blocks?: readonly Scope[];
   /**
    * The name is written in this program, so its imports count. They are
    * lexical: after `inherit "a.pike";`, where a.pike says `import M;`, Pike
@@ -364,7 +394,7 @@ export async function resolveUnresolvedReference(
     return named && await searchPaths(ctx, ref, named.file, [named.path], programs, seen, depth);
   }
   const paths = search
-    ? pathsInScope(all, search.scope.id).filter(path => search.isLexical || path.decl.kind === "inherit")
+    ? pathsInProgram(all, [...search.blocks ?? [], search.scope]).filter(path => search.isLexical || path.decl.kind === "inherit")
     : pathsReachableBy(ref, table, scopeAt(table, ref.loc), all);
   const counting = paths.filter(path => countsAt(path, writtenAt(ref)));
   return await searchPaths(ctx, ref, file, counting, programs, seen, depth);

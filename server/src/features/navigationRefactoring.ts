@@ -12,7 +12,7 @@ import {
 } from "vscode-languageserver/node";
 import type { NavigationContext } from "./navigationHandler";
 import { nameQueryAt } from "./navigationGoTo";
-import { withSweepableIndex } from "./restoreLiveEntries";
+import { FILES_CHANGING, fromSteadyTables, withSweepableIndex } from "./restoreLiveEntries";
 import {
   buildWorkspaceEdit,
   planRename,
@@ -205,11 +205,17 @@ async function planAt(
   // that spells the name is complete; the others are skipped.
   // The new name matters where it is in use already.
   const { name } = nameQueryAt(ctx, table, params);
-  if (!await prepareNameQuery(ctx, name, token, newName)) return null;
-  const unread = await unreadMention(ctx, [name, newName]);
-  if (unread !== null) return { kind: "refused", reason: unread };
   const { line, character } = params.position;
-  return await planRename(ctx.index, params.textDocument.uri, line, character, protectedNames, {
-    newName, token, linesFollowFile: ctx.clientFeatures.fileWillRename,
-  });
+  return await fromSteadyTables<RenamePlan>(
+    token,
+    () => prepareNameQuery(ctx, name, token, newName),
+    async (steady) => {
+      const unread = await unreadMention(ctx, [name, newName]);
+      if (unread !== null) return { kind: "refused", reason: unread };
+      return await planRename(ctx.index, params.textDocument.uri, line, character, protectedNames, {
+        newName, token: steady, linesFollowFile: ctx.clientFeatures.fileWillRename,
+      });
+    },
+    () => ({ kind: "refused", reason: `${FILES_CHANGING} Nothing was changed.` }),
+  );
 }

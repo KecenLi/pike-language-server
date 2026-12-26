@@ -17,6 +17,7 @@ import { isCalledByPike } from "./namesPikeCalls";
 import type { Doubt, Occurrences, Use } from "./occurrences";
 import { isFile } from "./overrideFamily";
 import { PIKE_KEYWORDS } from "./pikeKeywords";
+import { PATHS_MAX } from "./programPaths";
 import { isAccess } from "./query";
 import { receiverSourceOf } from "./receiverText";
 import { misspelledPlace, unrecordedSpelling, type Spelling } from "./renameText";
@@ -31,7 +32,7 @@ export type ProtectedNames = ReadonlySet<string>;
 const NOTHING_CHANGED = "so nothing was changed.";
 const DECLARE_TYPE = "Declaring the type of that variable makes the rename possible.";
 /** Doubtful places that one message names. */
-export const PLACES_MAX = 10;
+const PLACES_MAX = 10;
 
 export const DOUBTS: Record<Doubt, string> = {
   receiver: "the type of what it is a member of is not known",
@@ -40,7 +41,7 @@ export const DOUBTS: Record<Doubt, string> = {
   shared: "it can also reach a member of another class",
   string: "it is written in a string",
   header: "a header can use names of the file that includes it",
-  path: "nothing declares it, and an inherit or import there leads nowhere",
+  path: "nothing declares it, and an inherit, import or include there leads nowhere",
   undeclared: "nothing the server finds declares it, and a program with another module path can find the file",
   link: "it leads to a symbolic link to the file, or to the file that the link leads to",
   macro: "it is written in or for a macro, and what it names depends on that",
@@ -57,7 +58,7 @@ export async function refusal(
 
 /** What the declarations alone say. */
 function ruleRefusal(index: WorkspaceIndex, found: Occurrences, linesFollowFile: boolean): string | null {
-  const { name, declarations, library, tooDeep } = found;
+  const { name, declarations, library, tooDeep, cutShort } = found;
   // What `add_constant("name", …)` declares is in no scope.
   if (declarations.some(({ decl }) => decl.scopeId === -1 && !isFile(decl)) || isRegistered(index, found)) {
     return `"${name}" is registered with add_constant(), and any program can look it up by that name.`;
@@ -74,12 +75,17 @@ function ruleRefusal(index: WorkspaceIndex, found: Occurrences, linesFollowFile:
     return `Pike itself calls "${name}" by this name, and would no longer find it.`;
   }
   if (library) return `"${name}" overrides the one in ${uriToPath(library.uri)}, which would no longer call it.`;
+  if (cutShort) return `${tooManyPaths(index, cutShort.uri)}, and one that is left out can lead to a "${name}", ${NOTHING_CHANGED}`;
   if (tooDeep) {
     return `The chain of inherits up to "${tooDeep.decl.name}" in ${uriToPath(tooDeep.uri)} is too deep to follow, ` +
       `and a class above it can have a "${name}" that this one overrides.`;
   }
   return null;
 }
+
+/** What is known of a program that is read only in part. */
+export const tooManyPaths = (index: WorkspaceIndex, uri: string): string =>
+  `${shownPath(index.workspaceRoot, uriToPath(uri))} has more than ${PATHS_MAX} inherits and imports in one scope, which is all the server follows`;
 
 /** Do other files reach the name through a string in Roxen's loader? */
 function isRegistered(index: WorkspaceIndex, { name, declarations }: Occurrences): boolean {
@@ -146,7 +152,7 @@ async function textRefusal(
   if (await misspelledPlace(index, found.name, places)) {
     return `"${found.name}" is a getter, a setter or an operator, which is written differently where it is used.`;
   }
-  const spelling = await unrecordedSpelling(index, found);
+  const spelling = await unrecordedSpelling(found);
   return spelling && `${placeOfUse(index, spelling.uri, spelling)} spells "${found.name}" in code that could not be read. ` +
     `Renaming could break that place, ${NOTHING_CHANGED}`;
 }

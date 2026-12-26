@@ -2,7 +2,8 @@
  * Takes folders that the client adds or removes while the server runs.
  *
  * A change makes a new index over the new list, as a change of the module paths
- * does: what a name means depends on every folder (ADR 0062).
+ * does: what a name means depends on every folder (ADR 0062). So does a link
+ * that leads elsewhere than before (ADR 0068).
  */
 
 import type { WorkspaceFoldersChangeEvent } from "vscode-languageserver-protocol";
@@ -18,23 +19,31 @@ import { changedFolders, foldersNowhere, foldersOf, folderOf, searchedFolders, W
 /** After `initialized`: listen for changes, and say so when the client has too many folders open already. */
 export function listenForFolderChanges(ctx: ServerContext, started: InitializedContext): void {
   reportTooManyFolders(ctx);
+  const change = (event?: WorkspaceFoldersChangeEvent): void => {
+    const changing = enqueue(ctx, () => useFolders(ctx, started, event));
+    ctx.foldersChanging = changing;
+    void changing.then(() => { if (ctx.foldersChanging === changing) ctx.foldersChanging = undefined; });
+  };
+  ctx.linksMoved = () => change();
+  // One that moved before this ran, right after `initialize`, was told to nobody.
+  if (JSON.stringify(foldersOf(ctx.index.workspaceRoot)) !== JSON.stringify(searchedFolders(ctx.clientFolders))) change();
   // Without the capability the library has no such event, and throws.
   if (!ctx.clientFeatures.workspaceFolders) return;
   ctx.connection.workspace.onDidChangeWorkspaceFolders((event) => {
     // Now, not when its turn comes: the next event starts from this list.
     ctx.clientFolders = changedFolders(ctx.clientFolders, event);
-    const change = enqueue(ctx, () => useFolders(ctx, started, event));
-    ctx.foldersChanging = change;
-    void change.then(() => { if (ctx.foldersChanging === change) ctx.foldersChanging = undefined; });
+    change(event);
   });
 }
 
-async function useFolders(ctx: ServerContext, started: InitializedContext, event: WorkspaceFoldersChangeEvent): Promise<void> {
+/** Without an event, a link leads elsewhere: maybe one below the folders, whose list is the same then. */
+async function useFolders(ctx: ServerContext, started: InitializedContext, event?: WorkspaceFoldersChangeEvent): Promise<void> {
   const before = foldersOf(ctx.index.workspaceRoot);
   const after = searchedFolders(ctx.clientFolders);
-  if (event.added.length > 0) reportTooManyFolders(ctx);
-  for (const uri of foldersNowhere(event.added)) logWarn(ctx.connection, `[folders] left out, as it is no folder on disk: ${uri}`);
-  if (JSON.stringify(before) === JSON.stringify(after) || ctx.lifecycleState !== "running") return;
+  if (event && event.added.length > 0) reportTooManyFolders(ctx);
+  for (const uri of foldersNowhere(event?.added ?? [])) logWarn(ctx.connection, `[folders] left out, as it is no folder on disk: ${uri}`);
+  if (ctx.lifecycleState !== "running") return;
+  if (event && JSON.stringify(before) === JSON.stringify(after)) return;
   logInfo(ctx.connection, `[folders] now ${after.join(", ") || "(none)"}`);
 
   clearDiagnosticsOutside(ctx, before, after);
