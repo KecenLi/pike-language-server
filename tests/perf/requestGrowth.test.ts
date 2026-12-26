@@ -7,7 +7,8 @@
  * waited as long. Method: the same is asked at half the size and at twice the
  * size. Work in proportion costs four times the CPU time then, work that grows
  * with the power 1.5 eight times and quadratic work sixteen. Seven is allowed:
- * the most that was measured in one try is 5.5, for the keys of a mapping.
+ * the steepest shape, many mentions, is at about 5. A single try can be above
+ * it by chance (6.8 was seen), so one over the limit is made again.
  * CPU time, not wall time, and the least of a few tries, so that a busy machine
  * does not fail it. A second request is sent right behind the first, and what it
  * has to wait for grows no faster either.
