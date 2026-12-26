@@ -62,7 +62,7 @@ Completion parses a finished copy of the text to know types in a half-typed stat
 ### The compiler
 
 - `file-not-compiled` says that the compiler's answer is missing, and why: a crash, a pause after several crashes, a compile that gave up without a word, a request that failed.
-- A text that crashed the worker is not compiled again before it or a file on disk changes. What is remembered is a hash of the text and all that is sent with it. After a pause the server asks again by itself.
+- A text that crashed the worker is not compiled again before it or a file on disk changes. A worker that was killed (SIGKILL, as by the kernel when memory runs out) did not crash: its text is asked for again. What is remembered is a hash of the text and all that is sent with it. After a pause the server asks again by itself.
 - A symbol whose module hung the worker is not asked for again before a file on disk changes (#342). Completion waits 500 ms for all symbols together, then answers with `isIncomplete`.
 - Errors come first when the messages do not fit.
 

@@ -702,6 +702,7 @@ From batch 2 (`fix/nothing-hangs`).
 - Find References leaves out a closed file that the parser refuses, with a line in the log only. Rename refuses in that case.
 - The gate for slow patterns does not see a loop of `matchAll` or `indexOf` that starts again at each match.
 - `extractParamsFromStdlibSignature` finds no parameters when a type among them has brackets inside brackets.
+- With the grammar of tree-sitter-pike#30, `block_comment` has a child. Whoever vendors it looks at the walk to the first leaf in `diagnostics.ts` (`while (leaf.firstChild)`) and runs the whole suite.
 - A document whose URI is no path on this machine (`file://server/share/a.pike` on Linux, `a%2Fb.pike`) has no compiler messages: `uriToPath` throws in `publishFindings`, and an "unhandledRejection (fatal)" is logged. The server goes on.
 
 ## Outcomes & Retrospective
