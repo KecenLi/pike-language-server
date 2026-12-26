@@ -9,6 +9,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **A workspace opened through a symbolic link is one workspace** (#407, ADR 0068). With `~/app` leading to `/data/app`, a rename left uses out without a message, and read files with unsaved changes from the disk. The editor sees its own paths in every answer. The index cache stays where it was. When the link leads elsewhere during the session, as `current` does after a new release, the server follows without a restart.
+- **Files and folders that are linked into the workspace are searched.** A rename and Find References left out the uses in a linked module folder.
+- **Rename keeps more programs working** (#394, #377, #264). Each of these changed or broke the program without a message.
+  - A class that is inherited under another name, `constant Alias = Second; inherit Alias;` or a `typedef`: a method of `Second` is renamed in the class that inherits `Alias` too. Go to Definition and hover know its members there (#264).
+  - A header that a macro names: `#define HEAD "names.h"`, then `#include HEAD`.
+  - A member that one parent only announces, as a prototype or with `extern`, and another parent defines is one member.
+  - A name that the class around the place inherits or imports hides what stands further out; an `import` inside a block counts.
+  - A name in a macro is looked up at each use of the macro. When two uses mean two things, the rename is refused.
+  - A getter that calls the inherited one, ``::`size()``, is renamed with it.
+  - The rename is refused, with the place, when code finds the member by a string that goes through a function of yours (`pick(item, "cost")`), by `indices()` of another object, or by a name that is put together (`thing["get_" + key]`), and also when the new name is such a string.
+- **A new name with letters outside ASCII is refused where Pike cannot read it** (#386). Without `#charset utf-8`, `länge` compiles and `größe` does not. The message names the file and the directive. So is a name that two files would read as two.
+- **Renaming a file says more about the places it left alone** (#409). The message names up to a hundred places instead of ten and a count, and the log has every one. New among them: a file that is read or run by a name (`file_stat("plugins/" + n + ".pike")`), `low_cast_to_program("dog")`, `root_module["Dog"]`, a constant with several names (`"cow dog"`) that the file splits, and a macro that joins the name between two parts.
+- **A file made during the session is found by the files that already named it** (#372), also with an editor that reports no file events, such as Neovim on Linux. `inherit "late.pike";` led nowhere for the rest of the session, and a rename left uses out.
+- **Rename and Find References no longer miss uses while a file that was just opened is still being read.** The server reads what an opened file inherits in the background. A search at that moment could leave files out without a message, and a rename then changed the program. It now searches again, and refuses the rename if the files never settle.
+- **Rename no longer edits a member that a macro names far after its arrow.** With more than 500 spaces between `->` and the name, or with a comment or the end of a line there, `o->age` counted as the variable `age`. A macro of 300 KB no longer holds a rename for a minute.
+- **Rename no longer leaves uses out in a file with more than 500 `inherit` and `import` lines.** The limit of 0.11.0 counted the lines of all classes of a file together. It now counts those of one class, or of the file's top level, and a rename that would need a line after those is refused and names the file.
+
 ## [0.11.0] — 2026-12-26
 
 ### Added
@@ -65,21 +84,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **A workspace opened through a symbolic link is one workspace** (#407, ADR 0068). With `~/app` leading to `/data/app`, a rename left uses out without a message, and read files with unsaved changes from the disk. The editor sees its own paths in every answer. The index cache stays where it was. When the link leads elsewhere during the session, as `current` does after a new release, the server follows without a restart.
-- **Files and folders that are linked into the workspace are searched.** A rename and Find References left out the uses in a linked module folder.
-- **Rename keeps more programs working** (#394, #377, #264). Each of these changed or broke the program without a message.
-  - A class that is inherited under another name, `constant Alias = Second; inherit Alias;` or a `typedef`: a method of `Second` is renamed in the class that inherits `Alias` too. Go to Definition and hover know its members there (#264).
-  - A header that a macro names: `#define HEAD "names.h"`, then `#include HEAD`.
-  - A member that one parent only announces, as a prototype or with `extern`, and another parent defines is one member.
-  - A name that the class around the place inherits or imports hides what stands further out; an `import` inside a block counts.
-  - A name in a macro is looked up at each use of the macro. When two uses mean two things, the rename is refused.
-  - A getter that calls the inherited one, ``::`size()``, is renamed with it.
-  - The rename is refused, with the place, when code finds the member by a string that goes through a function of yours (`pick(item, "cost")`), by `indices()` of another object, or by a name that is put together (`thing["get_" + key]`), and also when the new name is such a string.
-- **A new name with letters outside ASCII is refused where Pike cannot read it** (#386). Without `#charset utf-8`, `länge` compiles and `größe` does not. The message names the file and the directive. So is a name that two files would read as two.
-- **Renaming a file says more about the places it left alone** (#409). The message names up to a hundred places instead of ten and a count, and the log has every one. New among them: a file that is read or run by a name (`file_stat("plugins/" + n + ".pike")`), `low_cast_to_program("dog")`, `root_module["Dog"]`, a constant with several names (`"cow dog"`) that the file splits, and a macro that joins the name between two parts.
-- **A file made during the session is found by the files that already named it** (#372), also with an editor that reports no file events, such as Neovim on Linux. `inherit "late.pike";` led nowhere for the rest of the session, and a rename left uses out.
-- **Rename and Find References no longer miss uses while a file that was just opened is still being read.** The server reads what an opened file inherits in the background. A search at that moment could leave files out without a message, and a rename then changed the program. It now searches again, and refuses the rename if the files never settle.
-- **Rename no longer edits a member that a macro names far after its arrow.** With more than 500 spaces between `->` and the name, or with a comment or the end of a line there, `o->age` counted as the variable `age`. A macro of 300 KB no longer holds a rename for a minute.
 - **One file can no longer stop the server for all others** (ADR 0069).
   - An open `/*` above many comments, or a statement with thousands of chained calls, held every answer for up to 26 s. Such a text is now refused after 2 s of work at most. The file then says `file-not-parsed`, with the reason, and the other files keep their answers. No file of Pike's library or of Roxen 6.1 comes near the limits.
   - Some 2,500 `#define` lines in a row, or as many calls inside each other, broke the parser for every file until the server was restarted.
@@ -87,7 +91,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Completion in a statement with 2,000 chained calls took 1 s longer than the keystroke before it.
   - Completion below thousands of open brackets, and the outline and code actions of a file of 400 KB with an open comment, took up to twice as long as reading the file, or did not end.
   - A rename of a file says when a file that the server could not read may name it.
-  - With 3,000 `import` lines in one file, Find References and Go to Definition held the server for up to 14 s. The first 500 `inherit` and `import` lines of a class or of a file's top level are followed. The most in one file of Pike or Roxen is 224. A rename that would need one after those is refused and names the file.
+  - With 3,000 `import` lines in one file, Find References and Go to Definition held the server for up to 14 s. The first 500 `inherit` and `import` lines of a program are followed. The most in one file of Pike or Roxen is 224.
 - **A file on which the Pike compiler failed no longer looks clean** (#349). The new notice `file-not-compiled` says that the compiler's messages are missing, and why. Unfinished code such as `class a h` crashes Pike: such a text is not compiled again until it changes (one that Pike had when something else killed it is), and after several crashes in a row the server asks again by itself when the pause of 30 s is over.
 - **A file with thousands of compiler messages shows them.** The answer was longer than the server takes, so every message was lost and Pike was started again. Now the first 400 KB are shown, errors before warnings.
 - **A Pike process that ignores SIGTERM is ended after 3 s** (#373). It outlived the server before.
@@ -115,7 +119,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - A function, variable, constant or class that a subclass replaces is renamed together with its replacements.
   - A member of a nested class is renamed together with that of a class that replaces it in a subclass.
   - When a place may be a use and nothing settles it (`mixed x; x->name`, a macro, code that could not be read), the rename is refused. The message lists the places, up to ten, and says when declaring a variable's type makes the rename possible.
-  - A name in a string is such a place when it can be the member: `x["name"]`, `map(items, "name")`, `compile_string("… name() …")`, a path given to `master()->resolv()`, or the name alone in a string of a file that uses the program.
+  - A name in a string is such a place when it can be the member: `x["name"]`, `map(items, "name")`, `compile_string("… name() …")`, a path given to `master()->resolv()`, or the name alone in a string of a file that uses the program. A string that reaches the member through other code is not seen (#377).
   - Headers are searched: those a file includes, and the files that include a header. Names used in a header's macro are renamed too.
   - The names of a header that a class includes in its body are members of that class, for Go to Definition and Find References too.
   - The name of an inherit (`inherit "base.pike" : low;`) is renamed in the files that inherit its file, and `low::rate()` there leads to `rate`.
