@@ -25,7 +25,7 @@ import { addReach, FileName, pathsTo, type PathUse, type Reach, type WrittenPath
 import type { SourceFile } from "./programPaths";
 import { receiverSourceOf, type ReceiverSource } from "./receiverText";
 import { DOUBTS, placeOfUse } from "./renameRefusal";
-import { unrecordedSpelling, type Spelling } from "./renameText";
+import { refusedSpelling, unrecordedSpelling, type Spelling } from "./renameText";
 import { mayHide } from "./stringLiterals";
 import { memoize } from "../util/memoize";
 import { RequestTurn } from "../util/requestTurn";
@@ -127,7 +127,8 @@ export async function usesInCode(index: WorkspaceIndex, uri: string, path: strin
       ...relatives.filter(({ leads }) => leads === "yes")],
     doubts: [...doubts, ...relatives.filter(({ leads }) => leads === "link").map(use => ({ ...use, doubt: "link" as const }))],
   };
-  return { found, unread: await unrecordedSpelling(found, place => relative.has(keyOf(place.uri, place))) };
+  const unrecorded = await unrecordedSpelling(found, place => relative.has(keyOf(place.uri, place)));
+  return { found, unread: unrecorded ?? await refusedSpelling(index, name) };
 }
 
 function doubtsInCode({ found: { name, doubts }, unread }: UsesInCode): PlaceInDoubt[] {
@@ -215,7 +216,7 @@ async function scanned(
   texts: WorkspaceTexts, path: string, name: FileName, turn: RequestTurn,
 ): Promise<{ files: string[]; reach: Reach; pasted: PastedPart[] }> {
   const reach: Reach = { loads: false, readsFiles: false, indexesFolder: false, includesMacro: false };
-  const folder = /([^/\\]+)\.pmod$/.exec(dirname(path))?.[1];
+  const folder = /(?<![^/\\])([^/\\]+)\.pmod$/.exec(dirname(path))?.[1];
   // `Zoo[name]`, `indices(Zoo)`, `object z = Zoo;`, and `this[name]` in the folder's own module.pmod.
   const folderAsValue = folder && isIdentifier(folder)
     ? new RegExp(`(?<!\\w)(?:${folder}(?!\\w|\\s*(?:\\.|->|::))|this(?:_object|_module)?(?:\\s*\\(\\s*\\))?\\s*\\[)`) : null;

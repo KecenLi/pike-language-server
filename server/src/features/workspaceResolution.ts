@@ -20,7 +20,7 @@ import { declarationsNamed, scopeDeclarationsNamed } from "./tableLookup";
 import { inheritMatchesQualifier, inheritSearchScope } from "./scopeQualifier";
 import { bindPathHead } from "./inheritPathBinding";
 import { bindModulePath, entityOf, memberOf, scopeAt, targetOf, writtenAt } from "./nameBinding";
-import { countsAt, pathsInProgram, pathsInScope, pathsReachableBy, programPaths, scopeChain, type ProgramPath, type SourceFile } from "./programPaths";
+import { countsAt, PATHS_MAX, pathsInProgram, pathsInScope, pathsReachableBy, programPaths, scopeChain, type ProgramPath, type SourceFile } from "./programPaths";
 
 // ---------------------------------------------------------------------------
 // Context interface
@@ -103,7 +103,7 @@ export async function resolveInheritedProgram(
     const entity = name === undefined ? null : await entityOf(ctx, target.uri, target.decl);
     if (name === undefined || entity?.kind !== "declaration") break;
     const { table, uri, decl } = entity;
-    const alias: ProgramPath = { decl: { ...decl, kind: "inherit", name }, uri, scopeId: decl.scopeId, order: Infinity, at: decl.range.start };
+    const alias: ProgramPath = { decl: { ...decl, kind: "inherit", name }, uri, scopeId: decl.scopeId, order: PATHS_MAX - 1, at: decl.range.start };
     const next = await pathDeclaration(ctx, { table, uri }, alias, programs);
     if (!next) break;
     target = next;
@@ -121,12 +121,19 @@ export async function resolveInheritedProgram(
 export async function pathDeclaration(
   ctx: ResolutionContext, file: SourceFile, path: ProgramPath, programs: ResolvedPrograms,
 ): Promise<Target | null> {
+  if (path.order >= PATHS_MAX) return null;
+  // Under the URIs as they are first: each import asks for all those above it,
+  // and to normalize a URI reads the disk. 500 imports did that 250,000 times.
+  const asWritten = `${file.uri}#${path.uri}#${path.decl.id}`;
+  const found = programs.get(asWritten);
+  if (found !== undefined) return found;
   const key = `${normalizeUri(file.uri)}#${normalizeUri(path.uri)}#${path.decl.id}`;
   const known = programs.get(key);
   if (known !== undefined) return known;
   programs.set(key, null);
   const target = await findInheritedProgram(ctx, file, path, programs);
   programs.set(key, target);
+  programs.set(asWritten, target);
   if (!target) programs.set(path, null);
   return target;
 }

@@ -134,6 +134,11 @@ export function macroReceiver(before: string): string | null {
  * `misc` in `f(ctx->id->misc)`. Null when it is more than a chain of names.
  */
 export function macroReceiverExpression(before: string): string | null {
-  const chain = /(?<!\w|(?:->|\.|::)\s*)([A-Za-z_]\w*(?:\s*(?:->|\.)\s*[A-Za-z_]\w*)*)\s*(?:->|\.)\s*$/.exec(before);
-  return chain ? chain[1] : null;
+  const text = before.replace(/\\\r?\n/g, " ");
+  const tokens = [...text.matchAll(/\w+|->|::|\S/g)];
+  let first = tokens.length;
+  while (first >= 2 && /^(?:->|\.)$/.test(tokens[first - 1][0]) && /^[A-Za-z_]/.test(tokens[first - 2][0])) first -= 2;
+  // `f()->id->` goes on before its first name.
+  if (first === tokens.length || /^(?:->|\.|::)$/.test(tokens[first - 1]?.[0] ?? "")) return null;
+  return text.slice(tokens[first].index, tokens[tokens.length - 1].index).trimEnd();
 }
